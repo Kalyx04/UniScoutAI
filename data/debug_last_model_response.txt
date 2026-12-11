@@ -1,0 +1,59 @@
+UNISCOUT AI MODEL RESPONSE DIAGNOSTIC
+=====================================
+
+Timestamp UTC: 2026-12-11T13:28:26.048029+00:00
+Attempt: 2
+Response characters: 1467
+Parsing/validation error: Invalid JSON at line 47, column 6: Expecting property name enclosed in double quotes
+
+COMPLETE RAW MODEL RESPONSE
+============================
+
+{
+  "programme_name": "Computer Science",
+  "institution_name": "University of Twente",
+  "degree_level": "MSc",
+  "subject_area": "Computer Science",
+  "study_language": "English",
+  "duration": "2 years",
+  "tuition_fee": null,
+  "fee_currency": null,
+  "application_deadline": null,
+  "intake": "1 February 2027; 1 September 2027",
+  "entry_requirements": null,
+  "required_documents": null,
+  "official_application_url": null,
+  "notes": "A two-year EIT Digital Master’s Double Degree (120 EC) is available for the Cyber Security or Data Science & Technology specialisations.",
+  "field_evidence": [
+    {
+      "field_name": "programme_name",
+      "field_value": "Computer Science",
+      "evidence_quote": "Computer Science Master's programme",
+      "confidence": 1.0
+    },
+    {
+      "field_name": "institution_name",
+      "field_value": "University of Twente",
+      "evidence_quote": "Master’s in Computer Science at the University of Twente",
+      "confidence": 1.0
+    },
+    {
+      "field_name": "degree_level",
+      "field_value": "MSc",
+      "evidence_quote": "Result\nMSc | Computer Science",
+      "confidence": 1.0
+    },
+    {
+      "field_name": "subject_area",
+      "field_value": "Computer Science",
+      "evidence_quote": "Computer Science",
+      "confidence": 1.0
+    },
+    {
+      "field_name": "study_language",
+      "field_value": "English",
+      "evidence_quote": "English-taught",
+      "confidence": 1.0
+    },
+    {
+      

@@ -1,0 +1,26 @@
+
+discovery_portals:
+  - country: Poland
+    name: Study in Poland
+    url: https://study.gov.pl/
+
+  - country: Netherlands
+    name: Study in NL
+    url: https://www.studyinnl.org/
+
+  - country: France
+    name: Campus France
+    url: https://www.campusfrance.org/
+
+  - country: United Kingdom
+    name: UCAS
+    url: https://www.ucas.com/
+
+university_seeds: []
+
+crawler:
+  delay_seconds: 2
+  portal_pages_per_source: 30
+  university_pages_per_domain: 25
+  max_universities_per_country: 8
+  max_total_universities: 24

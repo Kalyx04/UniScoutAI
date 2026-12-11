@@ -1,0 +1,36 @@
+
+target_intake: "Fall 2027"
+
+countries:
+  - Poland
+  - Netherlands
+  - France
+  - United Kingdom
+
+degree_level: "Master's"
+
+undergraduate_degree: "BTech Computer Engineering"
+
+cgpa: "8.65"
+gre: "301"
+
+subject_keywords:
+  - Computer Science
+  - Artificial Intelligence
+  - Data Science
+  - Machine Learning
+  - Software Engineering
+  - Computer Vision
+  - Cybersecurity
+  - Robotics
+
+constraints:
+  language: English-taught
+  applicant_location: India
+  budget_currency: EUR
+  annual_tuition_budget: null
+
+discovery:
+  broad_discovery: true
+  automatically_filter_low_relevance: true
+  minimum_candidate_score: 3

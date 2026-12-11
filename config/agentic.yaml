@@ -1,0 +1,31 @@
+# UniScout AI agentic layer. Existing config/profile.yaml and sources.yaml remain unchanged.
+llm:
+  provider: ollama
+  base_url: http://127.0.0.1:11434
+  model: "nemotron-3.5-bolt:e4b"
+  timeout_seconds: 180
+  temperature: 0.1
+  num_predict: 4096
+
+browser:
+  provider: obscura_cdp
+  cdp_url: http://127.0.0.1:9222
+  timeout_ms: 30000
+  max_text_chars: 30000
+  user_agent: "UniScoutAIResearchBot/0.3 (educational programme research)"
+
+research:
+  minimum_confidence_for_verified: 0.85
+  max_pages_per_task: 5
+  delay_seconds: 2
+  require_robots_allowed: true
+
+notion:
+  enabled: false
+  api_base: https://api.notion.com/v1
+  api_version: "2022-06-28"
+  # Set NOTION_API_KEY and NOTION_DATABASE_ID in the environment.
+  database_id_env: NOTION_DATABASE_ID
+  api_key_env: NOTION_API_KEY
+  auto_sync_verified: true
+  approval_required_for_uncertain: true
