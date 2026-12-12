@@ -64,5 +64,67 @@ def connect_agentic():
     CREATE INDEX IF NOT EXISTS idx_evidence_task ON research_evidence(task_id);
     CREATE INDEX IF NOT EXISTS idx_notion_queue_status ON notion_sync_queue(status);
     """)
+    con.executescript("""
+    CREATE TABLE IF NOT EXISTS pipeline_jobs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        country TEXT,
+        instructions TEXT,
+        urls_json TEXT NOT NULL,
+        stages_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'queued',
+        current_stage TEXT,
+        current_step TEXT,
+        items_total INTEGER DEFAULT 0,
+        items_done INTEGER DEFAULT 0,
+        pid INTEGER,
+        cancel_requested INTEGER DEFAULT 0,
+        error TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        finished_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS job_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        job_id INTEGER NOT NULL,
+        ts TEXT DEFAULT CURRENT_TIMESTAMP,
+        stage TEXT,
+        level TEXT DEFAULT 'info',
+        message TEXT
+    );
+    CREATE TABLE IF NOT EXISTS programme_records (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id INTEGER UNIQUE,
+        job_id INTEGER,
+        source_url TEXT,
+        country TEXT,
+        record_json TEXT,
+        overall_status TEXT,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS url_queue (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        url TEXT UNIQUE NOT NULL,
+        country TEXT NOT NULL,
+        title TEXT,
+        status TEXT NOT NULL DEFAULT 'candidate',
+        score REAL DEFAULT 0,
+        reason TEXT,
+        task_id INTEGER,
+        job_id INTEGER,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_url_queue_cs ON url_queue(country,status);
+    CREATE INDEX IF NOT EXISTS idx_job_events_job ON job_events(job_id);
+    """)
+    for table, column, ddl in (
+        ("agent_tasks", "job_id", "INTEGER"),
+        ("pipeline_jobs", "options_json", "TEXT"),
+        ("research_evidence", "quote_found", "INTEGER"),
+        ("research_evidence", "stage", "TEXT"),
+    ):
+        cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
+        if column not in cols:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
     con.commit()
     return con

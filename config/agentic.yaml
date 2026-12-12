@@ -1,11 +1,12 @@
 # UniScout AI agentic layer. Existing config/profile.yaml and sources.yaml remain unchanged.
 llm:
-  provider: ollama
-  base_url: http://127.0.0.1:11434
-  model: "nemotron-3.5-bolt:e4b"
+  provider: nvidia
+  base_url: https://integrate.api.nvidia.com/v1
+  # Model and key come from NVIDIA_MODEL / NVIDIA_KEY in .env
+  model: "nvidia/nemotron-3-ultra-550b-a55b"
   timeout_seconds: 180
   temperature: 0.1
-  num_predict: 4096
+  max_tokens: 8192
 
 browser:
   provider: obscura_cdp
@@ -16,12 +17,14 @@ browser:
 
 research:
   minimum_confidence_for_verified: 0.85
-  max_pages_per_task: 5
+  max_pages_per_task: 6
   delay_seconds: 2
-  require_robots_allowed: true
+  require_robots_allowed: true      # explicit Disallow rules are always honoured
+  robots_unreachable_policy: allow  # allow | deny when robots.txt is missing/unreachable
 
 notion:
-  enabled: false
+  enabled: true    # set true once NOTION_API_KEY / NOTION_DATABASE_ID are in .env
+  title_property: Name
   api_base: https://api.notion.com/v1
   api_version: "2022-06-28"
   # Set NOTION_API_KEY and NOTION_DATABASE_ID in the environment.

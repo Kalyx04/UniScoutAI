@@ -13,7 +13,7 @@ from ui import (
     universities,
     programmes,
     shortlist,
-    crawl_manager,
+    pipeline,
     settings
 )
 
@@ -68,7 +68,7 @@ page = st.sidebar.radio(
         "Universities",
         "Programmes",
         "My Shortlist",
-        "Discovery Manager",
+        "Research Pipeline",
         "Settings"
     ],
     label_visibility="collapsed"
@@ -114,8 +114,8 @@ elif page == "Programmes":
 elif page == "My Shortlist":
     shortlist.render()
 
-elif page == "Discovery Manager":
-    crawl_manager.render()
+elif page == "Research Pipeline":
+    pipeline.render()
 
 elif page == "Settings":
     settings.render()

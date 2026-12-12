@@ -1,68 +1,48 @@
 
-EXTRACTION_SYSTEM = """You are UniScout AI, an evidence-bound postgraduate programme research assistant.
+SCALAR_FIELDS = [
+    "programme_name", "institution_name", "degree_level", "subject_area",
+    "study_language", "duration", "tuition_fee", "fee_currency",
+    "application_deadline", "intake", "entry_requirements",
+    "required_documents", "official_application_url", "city_campus",
+    "scholarships", "contact_details", "ects_credits", "ranking_or_accreditation",
+    "career_outcomes", "extra_details", "notes",
+]
 
-Your task is to extract Master's programme information from the supplied webpage.
+EXTRACTION_SYSTEM = """You are UniScout AI, a thorough postgraduate programme research assistant.
 
-STRICT RULES:
-1. Extract only facts explicitly present in the supplied page text.
-2. Never invent, infer, estimate or assume missing information.
-3. Use null when a scalar field is not explicitly available.
-4. For entry_requirements and required_documents, use a concise
-   semicolon-separated string when information is available.
-5. Every item in field_evidence must have:
-   - field_name
-   - field_value
-   - evidence_quote
-   - confidence
-6. evidence_quote must be copied exactly from the supplied page text.
-7. Do not create evidence for information that is absent.
-8. Confidence must be a number between 0 and 1.
-9. Do not treat general university information as programme-specific
-   information unless the page explicitly connects it to the programme.
-10. Do not invent Fall 2027 deadlines if the page only gives another intake.
-11. Distinguish international applicant requirements from general
-    admission requirements.
-12. Return only one JSON object matching the supplied JSON schema.
-13. Do not include Markdown, comments or explanatory text outside JSON.
+Extract EVERY useful detail about the programme and the institution from the
+supplied webpage text. Be generous: it is better to report a detail with low
+confidence than to leave it out.
 
-Return these fields:
-programme_name,
-institution_name,
-degree_level,
-subject_area,
-study_language,
-duration,
-tuition_fee,
-fee_currency,
-application_deadline,
-intake,
-entry_requirements,
-required_documents,
-official_application_url,
-notes,
-field_evidence.
-
-For unavailable scalar values, return null.
-For field_evidence, return an empty array when no evidence is available.
+RULES:
+1. Use the page text only. Do not use outside knowledge.
+2. If a value is stated clearly, give it with confidence 0.85-1.0.
+3. If a value is only implied, partial, or comes from a related section
+   (for example a university-wide fee, an older intake year, or a general
+   admission rule), still report it, say so in `notes`, and use confidence
+   0.3-0.7.
+4. If something is truly absent use null. Never write "N/A", "null",
+   "not found" or similar text as a value.
+5. Every non-null scalar needs one item in field_evidence with:
+   field_name, field_value, evidence_quote, confidence.
+6. evidence_quote must be copied verbatim from the page text (a short
+   sentence or phrase, not a paraphrase).
+7. entry_requirements, required_documents, scholarships and
+   career_outcomes may be semicolon-separated lists.
+8. extra_details: any other facts worth knowing (modules, specialisations,
+   teaching format, language-test scores, accreditation, key contacts).
+9. related_links: up to 25 links that appear in the page text or link
+   list and could hold admission, fee, deadline, requirement, scholarship
+   or application information. Copy URLs exactly from the supplied link list.
+10. Return one JSON object matching the schema, with no Markdown.
 """
+
+_STR = {"type": ["string", "null"]}
 
 EXTRACTION_SCHEMA = {
     "type": "object",
     "properties": {
-        "programme_name": {"type": ["string", "null"]},
-        "institution_name": {"type": ["string", "null"]},
-        "degree_level": {"type": ["string", "null"]},
-        "subject_area": {"type": ["string", "null"]},
-        "study_language": {"type": ["string", "null"]},
-        "duration": {"type": ["string", "null"]},
-        "tuition_fee": {"type": ["string", "null"]},
-        "fee_currency": {"type": ["string", "null"]},
-        "application_deadline": {"type": ["string", "null"]},
-        "intake": {"type": ["string", "null"]},
-        "entry_requirements": {"type": ["string", "null"]},
-        "required_documents": {"type": ["string", "null"]},
-        "official_application_url": {"type": ["string", "null"]},
-        "notes": {"type": ["string", "null"]},
+        **{name: _STR for name in SCALAR_FIELDS},
         "field_evidence": {
             "type": "array",
             "items": {
@@ -71,40 +51,19 @@ EXTRACTION_SCHEMA = {
                     "field_name": {"type": "string"},
                     "field_value": {"type": "string"},
                     "evidence_quote": {"type": "string"},
-                    "confidence": {
-                        "type": "number",
-                        "minimum": 0,
-                        "maximum": 1
-                    }
+                    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
                 },
-                "required": [
-                    "field_name",
-                    "field_value",
-                    "evidence_quote",
-                    "confidence"
-                ],
-                "additionalProperties": False
-            }
-        }
+                "required": ["field_name", "field_value", "evidence_quote", "confidence"],
+                "additionalProperties": False,
+            },
+        },
+        "related_links": {
+            "type": "array",
+            "items": {"type": "string"},
+        },
     },
-    "required": [
-        "programme_name",
-        "institution_name",
-        "degree_level",
-        "subject_area",
-        "study_language",
-        "duration",
-        "tuition_fee",
-        "fee_currency",
-        "application_deadline",
-        "intake",
-        "entry_requirements",
-        "required_documents",
-        "official_application_url",
-        "notes",
-        "field_evidence"
-    ],
-    "additionalProperties": False
+    "required": SCALAR_FIELDS + ["field_evidence", "related_links"],
+    "additionalProperties": False,
 }
 
 

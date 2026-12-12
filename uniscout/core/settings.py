@@ -3,8 +3,11 @@ from pathlib import Path
 import os
 import yaml
 
+from uniscout.core.envfile import load_env
+
 
 def load_agentic_settings(path="config/agentic.yaml"):
+    load_env()
     config_path = Path(path)
     if not config_path.exists():
         raise FileNotFoundError(f"Missing configuration file: {config_path}")

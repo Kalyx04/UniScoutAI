@@ -4,7 +4,7 @@
 > working on UniScout AI. Read this file before proposing changes or
 > executing commands.
 >
-> **Last updated:** 11 December 2026\
+> **Last updated:** 11 December 2026 (NVIDIA migration)\
 > **Project stage:** Working local prototype, progressing from
 > single-page research to reliable multi-country discovery.
 
@@ -101,8 +101,8 @@ they materially affect research.
                          |
           +--------------+---------------+
           |                              |
-   Nemotron via Ollama             Obscura Browser
-   local reasoning /               self-hosted browser
+   Nemotron (NVIDIA-hosted API)     Obscura Browser
+   reasoning /                     self-hosted browser
    extraction / classification    retrieval / rendered text
           |                              |
           +--------------+---------------+
@@ -122,10 +122,13 @@ they materially affect research.
   -----------------------------------------------------------------------
   Area                                Decision
   ----------------------------------- -----------------------------------
-  LLM                                 NVIDIA Nemotron through local
-                                      Ollama
+  LLM                                 NVIDIA Nemotron via NVIDIA-hosted
+                                      OpenAI-compatible API
+                                      (changed from local Ollama on
+                                      11 Dec 2026)
 
-  Nemotron deployment                 Local
+  Nemotron deployment                 Hosted (key in `.env`:
+                                      `NVIDIA_KEY`, `NVIDIA_MODEL`)
 
   Browser                             Obscura, self-hosted
 
@@ -176,11 +179,11 @@ they materially affect research.
   Python version          Python 3.14 path observed Check package
                                                     compatibility
 
-  LLM runtime             Ollama                    Installed and responding
-                                                    locally
+  LLM runtime             NVIDIA hosted API         `https://integrate.api.nvidia.com/v1`
 
-  Model                   `nemotron-3.5-bolt:e4b`   Downloaded and listed by
-                                                    Ollama
+  Model                   `nvidia/nemotron-3-ultra-550b-a55b`
+                                                    From `NVIDIA_MODEL`; live
+                                                    call verified
 
   Browser                 Obscura                   Installed; server
                                                     reported running
@@ -191,7 +194,7 @@ they materially affect research.
   Browser automation      Playwright 1.66.0         Installed in project
                                                     virtual environment
 
-  HTTP client             `requests`                Ollama/API calls and
+  HTTP client             `requests`                NVIDIA API calls and
                                                     legacy retrieval
 
   HTML parsing            Requests / BeautifulSoup  Legacy discovery crawler
@@ -252,7 +255,7 @@ UniScout-AI/
 │   │   ├── config.py
 │   │   ├── database.py
 │   │   └── settings.py
-│   ├── llm/ollama_client.py
+│   ├── llm/nvidia_client.py
 │   ├── browser/obscura_client.py
 │   ├── agents/prompts.py
 │   ├── validation/evidence.py
@@ -272,7 +275,7 @@ UniScout-AI/
 │   └── settings.py
 ├── app.py
 ├── requirements.txt
-└── requirements-agentic.txt
+(requirements-agentic.txt does not exist; use requirements.txt)
 ```
 
 The original v0.2 source and later dashboard/agentic additions may not
@@ -329,7 +332,7 @@ reporting remain future work.
 
 ### 6.3 Agentic research pipeline
 
-Components created: - Local Ollama client. - Obscura CDP browser
+Components created: - NVIDIA-hosted LLM client (`nvidia_client.py`; replaced the Ollama client). - Obscura CDP browser
 client. - Extraction and planner prompts. - Structured extraction
 schema. - Evidence validation module. - Single-page research service. -
 Agentic SQLite tables. - Notion API client and sync queue scaffold. -
@@ -380,11 +383,12 @@ The reported `config/agentic.yaml` was approximately:
 
 ``` yaml
 llm:
-  provider: ollama
-  base_url: http://127.0.0.1:11434
-  model: "nemotron-3.5-bolt:e4b"
-  timeout_seconds: 300
+  provider: nvidia
+  base_url: https://integrate.api.nvidia.com/v1
+  model: "nvidia/nemotron-3-ultra-550b-a55b"   # NVIDIA_MODEL in .env overrides
+  timeout_seconds: 180
   temperature: 0.1
+  max_tokens: 4096
 
 browser:
   provider: obscura_cdp
@@ -409,21 +413,15 @@ notion:
   approval_required_for_uncertain: true
 ```
 
-The Ollama client was most recently updated to send:
-
-``` python
-{
-    "temperature": self.temperature,
-    "num_predict": self.num_predict,
-    "num_ctx": self.num_ctx
-}
-```
-
-Defaults are `num_predict=4096` and `num_ctx=8192`.
-
-The YAML may not yet expose or pass both values into the client
-constructor. Check `agentic_service.py` and `settings.py` before
-claiming YAML controls them.
+`NvidiaClient` (`uniscout/llm/nvidia_client.py`) posts to
+`/chat/completions` with `temperature`, `top_p=0.95`, `max_tokens=4096`
+and `chat_template_kwargs.enable_thinking=False`. JSON output uses
+`response_format: json_object`; the extraction schema is appended to the
+system prompt (the hosted API has no Ollama-style `format` schema).
+`NVIDIA_KEY` and `NVIDIA_MODEL` are read from the environment or `.env`.
+The YAML `max_tokens` and `temperature` are not yet all passed by every
+caller; check `agentic_service.py` before claiming YAML controls them.
+Never log or commit the API key.
 
 Notion is **not configured** based on the last reported doctor check.
 The client and queue are scaffolding, not a completed live integration.
@@ -580,7 +578,7 @@ Environment checks:
 ``` powershell
 python --version
 python -m pip show playwright
-ollama list
+# (Ollama no longer used)
 ```
 
 Agentic health check:
@@ -589,8 +587,8 @@ Agentic health check:
 python -m uniscout.agent_cli doctor
 ```
 
-Previously observed healthy checks included Nemotron/Ollama available,
-Obscura CDP configured, and agentic database tables ready. Notion was
+`doctor` now lists NVIDIA models and checks the configured one. Run it
+once to confirm; earlier healthy checks were against Ollama. Notion was
 not configured.
 
 Initialise agentic tables:
@@ -611,7 +609,7 @@ python -m uniscout.agent_cli research-page `
 Syntax check example:
 
 ``` powershell
-python -m py_compile .\uniscout\llm\ollama_client.py
+python -m py_compile .\uniscout\llm\nvidia_client.py
 ```
 
 Legacy CLI commands previously used:
@@ -624,8 +622,7 @@ python -m uniscout.cli candidates
 python -m uniscout.cli report
 ```
 
-Check `python -m uniscout.cli --help` before relying on options. In
-particular, verify whether `--delay` is supported.
+`--delay` is now supported by `uniscout/cli.py` (verified in code).
 
 Dashboard launch from project root:
 
@@ -642,6 +639,8 @@ Check actual `app.py` if the entry point has changed.
 Initial attempts ended mid-JSON. Metadata showed `done_reason: length`,
 prompt token count around 2,760, and roughly 1,300 generated tokens. The
 Ollama client was updated to send `num_ctx=8192` and `num_predict=4096`.
+(Historical: the project now uses the NVIDIA API with `max_tokens`; check
+`finish_reason` instead of `done_reason`.)
 
 After the change, the Twente test completed with: -
 `done_reason: stop` - `prompt_eval_count: 2760` - `eval_count: 1759` -
@@ -649,6 +648,14 @@ Valid structured extraction.
 
 Inspect `done_reason`, `prompt_eval_count`, and `eval_count` before
 changing prompts or parsers. Not every JSON error is a parser defect.
+
+### Migration to NVIDIA-hosted LLM (11 Dec 2026)
+
+Ollama was removed. `ollama_client.py` was replaced by `nvidia_client.py`;
+`agentic_service.py`, `agent_cli.py`, `ui/agentic_research.py` and
+`config/agentic.yaml` were updated. One live chat call succeeded. The full
+Twente `research-page` run has **not** been re-run on the new model, so
+extraction quality and JSON validity are unverified.
 
 ### Obscura frame extraction
 
@@ -722,6 +729,47 @@ from it.
 -   Keep LLM reasoning separate from deterministic validation.
 -   Prioritise traceability and reliability before scaling discovery.
 
+## 13a. Staged pipeline (12 Dec 2026)
+
+Implemented and smoke-tested (Twente, stages A+B) in `uniscout/pipeline/`:
+`runner.py` (worker process, `python -m uniscout.pipeline.runner JOB_ID`),
+`jobs.py` (job/event tables, subprocess launch, cancel, stale detection),
+`links.py` (Stage B link scoring), `merge.py` (best evidence per field into
+`programme_records`), `notion_stage.py` (Stage C). Dashboard page
+`ui/pipeline.py` ("Research Pipeline") shows live stage status, progress and
+log. Milestone A is done in `validation/evidence.py` (placeholder
+normalisation, quote-in-source check, verified/needs_review/not_found,
+`tests/test_evidence.py`). The legacy crawl page was removed from the
+dashboard; legacy modules and CLI remain. Policy change: explicit robots
+Disallow is still honoured, but a missing/unreachable robots.txt is allowed
+(`research.robots_unreachable_policy`), low-confidence/indirect values are
+kept as `needs_review`, and an HTTP fallback is used if Obscura is down.
+Notion Stage C is untested against a real workspace.
+
+Update 12 Dec 2026 (country-wise flow): Stage D (`pipeline/discover.py`)
+crawls with the legacy `PoliteCrawler` (now best-first and treating an
+unknown robots.txt as allowed), stores pages in SQLite, LLM-triages stored
+pages into `url_queue`; Stage A picks URLs from that queue. Seeds for four
+countries were added to `config/sources.yaml` from general knowledge and
+should be verified. Notion: key valid; `NOTION_DATABASE_ID` was missing, so
+Stage C has not pushed a real page yet. `integrations/notion/setup.py`
+checks the connection, creates the database and maps fields to columns.
+
+## 13b. Next steps (as of 11 Dec 2026; A and dashboard items now done, see 13a)
+
+1. **Re-run the Twente test** on the NVIDIA model and inspect
+   `data/debug_last_model_response.txt`. Confirm JSON parses and
+   `finish_reason` is `stop`.
+2. **Milestone A (not started in code):** `validation/evidence.py` is
+   43 lines; it has no null/placeholder normalisation, no `not_found`
+   state and no check of quotes against source text. Fix this first.
+3. Add tests in `tests/` for validation rules (none exist yet).
+4. Rotate the NVIDIA API key (it was pasted in chat and is in
+   `agetns_config.py`); delete that file.
+5. Milestone B: follow admissions/fees links, per-page provenance.
+6. Milestone C: country-balanced discovery and national portal adapters.
+7. Milestone D: Notion credentials, review UI, background jobs.
+
 ## 14. Suggested milestone plan
 
 ### Milestone A - Trustworthy evidence
@@ -753,7 +801,7 @@ from it.
 ### Milestone D - Dashboard and Notion
 
 -   [ ] Confirm dashboard pages and queries against the actual database.
--   [ ] Fix CLI/UI option mismatches.
+-   [x] CLI/UI `--delay` mismatch: `--delay` exists in the CLI (re-verify in UI).
 -   [ ] Add agentic task launch and progress view.
 -   [ ] Add evidence review and approval UI.
 -   [ ] Configure Notion credentials securely.

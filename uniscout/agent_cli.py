@@ -3,7 +3,7 @@ import argparse
 import os
 import yaml
 from uniscout.core.agentic_db import connect_agentic
-from uniscout.llm.ollama_client import OllamaClient
+from uniscout.llm.nvidia_client import NvidiaClient
 from uniscout.browser.obscura_client import ObscuraClient
 from uniscout.services.agentic_service import AgenticResearchService
 
@@ -20,9 +20,9 @@ def load_settings():
 def doctor(_):
     cfg = load_settings()
     llm = cfg.get("llm", {})
-    model = OllamaClient(llm.get("base_url"), llm.get("model"),
+    model = NvidiaClient(llm.get("base_url"), llm.get("model"),
                          int(llm.get("timeout_seconds", 180)))
-    print("Nemotron / Ollama:", model.health())
+    print("Nemotron / NVIDIA:", model.health())
     browser = cfg.get("browser", {})
     print("Obscura CDP:", browser.get("cdp_url"))
     print("Notion configured:", bool(os.getenv("NOTION_API_KEY") and os.getenv("NOTION_DATABASE_ID")))

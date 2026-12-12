@@ -16,7 +16,91 @@ discovery_portals:
     name: UCAS
     url: https://www.ucas.com/
 
-university_seeds: []
+university_seeds:
+  - country: Netherlands
+    name: "Delft University of Technology"
+    url: https://www.tudelft.nl/en/
+  - country: Netherlands
+    name: "University of Twente"
+    url: https://www.utwente.nl/en/
+  - country: Netherlands
+    name: "Eindhoven University of Technology"
+    url: https://www.tue.nl/en/
+  - country: Netherlands
+    name: "University of Amsterdam"
+    url: https://www.uva.nl/en
+  - country: Netherlands
+    name: "Vrije Universiteit Amsterdam"
+    url: https://vu.nl/en
+  - country: Netherlands
+    name: "Leiden University"
+    url: https://www.universiteitleiden.nl/en
+  - country: Netherlands
+    name: "Utrecht University"
+    url: https://www.uu.nl/en
+  - country: Netherlands
+    name: "University of Groningen"
+    url: https://www.rug.nl/
+  - country: Poland
+    name: "Warsaw University of Technology"
+    url: https://www.pw.edu.pl/engpw
+  - country: Poland
+    name: "AGH University of Krakow"
+    url: https://www.agh.edu.pl/en
+  - country: Poland
+    name: "Jagiellonian University"
+    url: https://en.uj.edu.pl/
+  - country: Poland
+    name: "University of Warsaw"
+    url: https://www.uw.edu.pl/
+  - country: Poland
+    name: "Wroclaw University of Science and Technology"
+    url: https://pwr.edu.pl/en/
+  - country: Poland
+    name: "Gdansk University of Technology"
+    url: https://pg.edu.pl/
+  - country: Poland
+    name: "Poznan University of Technology"
+    url: https://put.poznan.pl/en
+  - country: France
+    name: "Universite Paris-Saclay"
+    url: https://www.universite-paris-saclay.fr/en
+  - country: France
+    name: "Institut Polytechnique de Paris"
+    url: https://www.ip-paris.fr/en
+  - country: France
+    name: "Sorbonne University"
+    url: https://www.sorbonne-universite.fr/en
+  - country: France
+    name: "Universite Grenoble Alpes"
+    url: https://www.univ-grenoble-alpes.fr/english/
+  - country: France
+    name: "Universite Cote d'Azur"
+    url: https://univ-cotedazur.eu/
+  - country: United Kingdom
+    name: "Imperial College London"
+    url: https://www.imperial.ac.uk/
+  - country: United Kingdom
+    name: "University College London"
+    url: https://www.ucl.ac.uk/
+  - country: United Kingdom
+    name: "University of Edinburgh"
+    url: https://www.ed.ac.uk/
+  - country: United Kingdom
+    name: "University of Manchester"
+    url: https://www.manchester.ac.uk/
+  - country: United Kingdom
+    name: "University of Glasgow"
+    url: https://www.gla.ac.uk/
+  - country: United Kingdom
+    name: "University of Southampton"
+    url: https://www.southampton.ac.uk/
+  - country: United Kingdom
+    name: "University of Bristol"
+    url: https://www.bristol.ac.uk/
+  - country: United Kingdom
+    name: "University of Warwick"
+    url: https://warwick.ac.uk/
 
 crawler:
   delay_seconds: 2

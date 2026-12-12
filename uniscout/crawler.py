@@ -31,6 +31,24 @@ USER_AGENT = (
 )
 
 
+_PRIORITY_TERMS = {
+    "master": 3, "msc": 3, "m.sc": 3, "postgraduate": 3, "programme": 2,
+    "program": 2, "course": 2, "computer": 3, "artificial": 3, "intelligence": 3,
+    "data-science": 3, "data science": 3, "machine": 3, "software": 2,
+    "cyber": 3, "robot": 3, "informatic": 3, "admission": 1, "tuition": 1,
+    "english": 1,
+}
+_PRIORITY_BAD = ("news", "event", "blog", "bachelor", "undergraduate", "phd",
+                 "login", "alumni", "press", "career", "staff", "library")
+
+
+def _link_priority(url, text):
+    hay = f"{url} {text}".lower()
+    score = sum(w for k, w in _PRIORITY_TERMS.items() if k in hay)
+    score -= 3 * sum(b in hay for b in _PRIORITY_BAD)
+    return score
+
+
 class PoliteCrawler:
 
     def __init__(
@@ -115,7 +133,7 @@ class PoliteCrawler:
 
         permission = self.robots_status(url)
 
-        if permission != "allowed":
+        if permission == "disallowed":
 
             print(
                 f"SKIP robots.txt ({permission}): {url}"
@@ -285,9 +303,13 @@ class PoliteCrawler:
         host = domain_of(url)
 
         queue = [url]
+        prio = {}
         count = 0
 
         while queue and count < max_pages:
+
+            # Best-first: follow links that look like Master's programme pages.
+            queue.sort(key=lambda u: -prio.get(u, 0))
 
             current = urldefrag(
                 queue.pop(0)
@@ -340,6 +362,9 @@ class PoliteCrawler:
                     ):
 
                         queue.append(target)
+                        prio[target] = _link_priority(
+                            target, anchor.get_text(" ", strip=True)
+                        )
 
         print(
             f"Finished {url}: fetched {count} HTML pages"

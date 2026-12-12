@@ -1,18 +1,33 @@
 
 """Connect to Obscura through Playwright CDP.
 
-Robots policy is checked independently and fails closed.
-No stealth, CAPTCHA solving, proxy rotation or access-control bypass.
+Robots.txt is checked: explicit Disallow rules are always honoured.
+A missing (4xx) or unreachable robots.txt is treated as "no restrictions"
+(the policy is configurable). If the CDP browser is not reachable the page
+is fetched over plain HTTP instead. No stealth, CAPTCHA solving, proxy
+rotation or access-control bypass.
 """
 
-from urllib.parse import urlparse
+import re
+from urllib.parse import urlparse, urljoin
 from urllib.robotparser import RobotFileParser
 
 import requests
+from bs4 import BeautifulSoup
 from playwright.sync_api import (
     sync_playwright,
     TimeoutError as PlaywrightTimeoutError,
 )
+
+
+def _links_from(soup, base):
+    links, seen = [], set()
+    for a in soup.find_all("a", href=True):
+        href = urljoin(base, a["href"]).split("#")[0]
+        if href.startswith(("http://", "https://")) and href not in seen:
+            seen.add(href)
+            links.append({"url": href, "text": a.get_text(" ", strip=True)[:150]})
+    return links
 
 
 class BrowserPolicyError(RuntimeError):
@@ -29,8 +44,10 @@ class ObscuraClient:
         self,
         cdp_url,
         timeout_ms=30000,
-        user_agent="UniScoutAIResearchBot/0.3"
+        user_agent="UniScoutAIResearchBot/0.3",
+        robots_unreachable_policy="allow",
     ):
+        self.robots_unreachable_policy = robots_unreachable_policy
         self.cdp_url = cdp_url
         self.timeout_ms = timeout_ms
         self.user_agent = user_agent
@@ -53,8 +70,10 @@ class ObscuraClient:
                 allow_redirects=True,
             )
 
+            if 400 <= response.status_code < 500:
+                return True  # no robots.txt: no restrictions
             if response.status_code != 200:
-                return False
+                return self.robots_unreachable_policy == "allow"
 
             parser = RobotFileParser()
             parser.set_url(robots_url)
@@ -63,7 +82,7 @@ class ObscuraClient:
             return parser.can_fetch(self.user_agent, url)
 
         except requests.RequestException:
-            return False
+            return self.robots_unreachable_policy == "allow"
 
     def _extract_page_text(self, page, max_text_chars):
         """Extract visible text from the main document and child frames."""
@@ -106,13 +125,43 @@ class ObscuraClient:
         max_text_chars=30000,
         require_robots=True
     ):
-
         if require_robots and not self.robots_allowed(url):
             raise BrowserPolicyError(
-                "Robots permission is unavailable or disallows "
-                "this URL; skipped."
+                "robots.txt disallows this URL; skipped."
             )
+        try:
+            return self._fetch_cdp(url, max_text_chars)
+        except BrowserFetchError:
+            raise
+        except Exception:
+            # CDP browser unreachable or crashed: plain HTTP fallback.
+            return self._fetch_http(url, max_text_chars)
 
+    def _fetch_http(self, url, max_text_chars):
+        try:
+            response = requests.get(
+                url, headers={"User-Agent": self.user_agent}, timeout=30
+            )
+        except requests.RequestException as exc:
+            raise BrowserFetchError(f"HTTP fetch failed: {exc}") from exc
+        soup = BeautifulSoup(response.text, "html.parser")
+        links = _links_from(soup, response.url)
+        for tag in soup(["script", "style", "noscript"]):
+            tag.decompose()
+        text = re.sub(r"\n\s*\n+", "\n\n", soup.get_text("\n")).strip()
+        if not text:
+            raise BrowserFetchError("No readable page content could be extracted.")
+        return {
+            "requested_url": url,
+            "url": response.url,
+            "title": soup.title.get_text(strip=True) if soup.title else "",
+            "text": text[:max_text_chars],
+            "status_code": response.status_code,
+            "links": links,
+            "fetched_via": "http",
+        }
+
+    def _fetch_cdp(self, url, max_text_chars):
         with sync_playwright() as p:
 
             browser = p.chromium.connect_over_cdp(
@@ -153,12 +202,29 @@ class ObscuraClient:
                     else None
                 )
 
+                try:
+                    raw_links = page.eval_on_selector_all(
+                        "a[href]",
+                        "els => els.map(e => ({href: e.href, "
+                        "text: (e.innerText || '').trim()}))",
+                    )
+                except Exception:
+                    raw_links = []
+                links, seen = [], set()
+                for item in raw_links:
+                    href = (item.get("href") or "").split("#")[0]
+                    if href.startswith(("http://", "https://")) and href not in seen:
+                        seen.add(href)
+                        links.append({"url": href, "text": item.get("text", "")[:150]})
+
                 return {
                     "requested_url": url,
                     "url": final_url,
                     "title": title,
                     "text": text,
                     "status_code": status,
+                    "links": links,
+                    "fetched_via": "obscura_cdp",
                 }
 
             except PlaywrightTimeoutError as exc:

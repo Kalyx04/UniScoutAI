@@ -7,11 +7,12 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from uniscout.core.agentic_db import connect_agentic
-from uniscout.llm.ollama_client import OllamaClient
+from uniscout.llm.nvidia_client import NvidiaClient
 from uniscout.browser.obscura_client import ObscuraClient
 from uniscout.agents.prompts import (
     EXTRACTION_SYSTEM,
     EXTRACTION_SCHEMA,
+    SCALAR_FIELDS,
 )
 from uniscout.validation.evidence import validate_extraction
 
@@ -28,11 +29,12 @@ class AgenticResearchService:
         llm = settings.get("llm", {})
         browser = settings.get("browser", {})
 
-        self.model = OllamaClient(
-            llm.get("base_url", "http://127.0.0.1:11434"),
-            llm.get("model", "nemotron"),
+        self.model = NvidiaClient(
+            llm.get("base_url"),
+            llm.get("model"),
             int(llm.get("timeout_seconds", 180)),
             float(llm.get("temperature", 0.1)),
+            int(llm.get("max_tokens", 8192)),
         )
 
         self.browser = ObscuraClient(
@@ -41,6 +43,9 @@ class AgenticResearchService:
             browser.get(
                 "user_agent",
                 "UniScoutAIResearchBot/0.3"
+            ),
+            settings.get("research", {}).get(
+                "robots_unreachable_policy", "allow"
             ),
         )
 
@@ -87,104 +92,40 @@ class AgenticResearchService:
 
     @staticmethod
     def _check_structure(payload):
-        """Check the extraction structure before evidence validation."""
+        """Lenient structure check: coerce and fill rather than reject."""
 
-        required_fields = [
-            "programme_name",
-            "institution_name",
-            "degree_level",
-            "subject_area",
-            "study_language",
-            "duration",
-            "tuition_fee",
-            "fee_currency",
-            "application_deadline",
-            "intake",
-            "entry_requirements",
-            "required_documents",
-            "official_application_url",
-            "notes",
-            "field_evidence",
-        ]
-
-        missing = [
-            field for field in required_fields
-            if field not in payload
-        ]
-
-        if missing:
-            raise ExtractionFormatError(
-                "Missing required JSON fields: "
-                + ", ".join(missing)
-            )
-
-        scalar_fields = [
-            field for field in required_fields
-            if field != "field_evidence"
-        ]
-
-        for field in scalar_fields:
-            value = payload[field]
-
+        for field in SCALAR_FIELDS:
+            value = payload.get(field)
             if value is not None and not isinstance(value, str):
-                raise ExtractionFormatError(
-                    f"Field '{field}' must be a string or null."
-                )
+                if isinstance(value, (list, tuple)):
+                    value = "; ".join(str(v) for v in value)
+                payload[field] = str(value)
+            payload.setdefault(field, None)
 
-        evidence = payload["field_evidence"]
-
+        evidence = payload.get("field_evidence")
         if not isinstance(evidence, list):
             raise ExtractionFormatError(
                 "'field_evidence' must be a JSON array."
             )
+        clean = []
+        for item in evidence:
+            if not isinstance(item, dict) or "field_name" not in item:
+                continue
+            item.setdefault("field_value", "")
+            item.setdefault("evidence_quote", "")
+            item.setdefault("confidence", 0)
+            for key in ("field_name", "field_value", "evidence_quote"):
+                if not isinstance(item[key], str):
+                    item[key] = str(item[key])
+            clean.append(item)
+        payload["field_evidence"] = clean
 
-        evidence_fields = [
-            "field_name",
-            "field_value",
-            "evidence_quote",
-            "confidence",
-        ]
-
-        for index, item in enumerate(evidence):
-
-            if not isinstance(item, dict):
-                raise ExtractionFormatError(
-                    f"Evidence entry {index} must be an object."
-                )
-
-            missing_evidence = [
-                field for field in evidence_fields
-                if field not in item
-            ]
-
-            if missing_evidence:
-                raise ExtractionFormatError(
-                    f"Evidence entry {index} is missing: "
-                    + ", ".join(missing_evidence)
-                )
-
-            for field in [
-                "field_name",
-                "field_value",
-                "evidence_quote"
-            ]:
-                if not isinstance(item[field], str):
-                    raise ExtractionFormatError(
-                        f"Evidence entry {index}: "
-                        f"'{field}' must be a string."
-                    )
-
-            confidence = item["confidence"]
-
-            if (
-                isinstance(confidence, bool)
-                or not isinstance(confidence, (int, float))
-                or not 0 <= confidence <= 1
-            ):
-                raise ExtractionFormatError(
-                    f"Evidence entry {index}: "
-                    "confidence must be between 0 and 1."
-                )
+        links = payload.get("related_links")
+        payload["related_links"] = (
+            [str(x) for x in links if isinstance(x, (str, dict))
+             and str(x).startswith("http")]
+            if isinstance(links, list) else []
+        )
 
     @staticmethod
     def _save_debug_response(raw, error, attempt):
@@ -251,7 +192,7 @@ Preserve only facts supported by the original webpage text.
                 response_schema=EXTRACTION_SCHEMA,
             )
 
-            print("\n========== OLLAMA GENERATION DIAGNOSTICS ==========")
+            print("\n========== LLM GENERATION DIAGNOSTICS ==========")
             print("Attempt:", attempt + 1)
             print("Metadata:", self.model.last_metadata)
             print("Response characters:", len(raw))
@@ -283,155 +224,126 @@ Preserve only facts supported by the original webpage text.
             f"Complete diagnostic: {debug_path}"
         )
 
+    def fetch(self, url):
+        browser_cfg = self.settings.get("browser", {})
+        research_cfg = self.settings.get("research", {})
+        return self.browser.fetch_page(
+            url,
+            max_text_chars=int(browser_cfg.get("max_text_chars", 30000)),
+            require_robots=bool(research_cfg.get("require_robots_allowed", True)),
+        )
+
+    def extract(self, page, country, instructions):
+        """Run LLM extraction on a fetched page and validate it."""
+        research_cfg = self.settings.get("research", {})
+        links = "\n".join(
+            f"- {l['text'] or '(no text)'} -> {l['url']}"
+            for l in (page.get("links") or [])[:120]
+        )
+        prompt = (
+            f"Country: {country or 'Unknown'}\n"
+            "Target intake: Fall 2027\n"
+            f"Source URL: {page['url']}\n"
+            f"Page title: {page['title']}\n"
+            f"Instructions: {instructions}\n\n"
+            "PAGE TEXT:\n"
+            f"{page['text']}\n\n"
+            "LINKS ON PAGE:\n"
+            f"{links}"
+        )
+        payload, _raw = self._extract_with_retry(prompt)
+        checked = validate_extraction(
+            payload,
+            page["url"],
+            float(research_cfg.get("minimum_confidence_for_verified", 0.85)),
+            source_text=page["text"],
+        )
+        return payload, checked
+
+    @staticmethod
+    def save_evidence(con, task_id, page, checked, stage="A"):
+        for item in checked["field_evidence"]:
+            con.execute(
+                """
+                INSERT INTO research_evidence
+                (task_id, source_url, source_title, field_name, field_value,
+                 evidence_quote, confidence, verification_status,
+                 quote_found, stage)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    task_id, page["url"], page["title"],
+                    item["field_name"], item["field_value"],
+                    item["evidence_quote"], item["confidence"],
+                    item["verification_status"],
+                    None if item["quote_found"] is None else int(item["quote_found"]),
+                    stage,
+                ),
+            )
+        con.commit()
+
     def research_page(
         self,
         url,
         country=None,
-        instructions="Extract Master's programme details for Fall 2027."
+        instructions="Extract Master's programme details for Fall 2027.",
+        task_id=None,
+        job_id=None,
     ):
+        """Stage A for one URL: fetch, extract, validate, store."""
 
         con = connect_agentic()
-        task_id = None
-
         try:
-            cur = con.execute(
-                """
-                INSERT INTO agent_tasks
-                (task_type, target_url, target_country, status, instructions)
-                VALUES ('programme_page', ?, ?, 'running', ?)
-                """,
-                (url, country, instructions)
-            )
-
-            task_id = cur.lastrowid
-            con.commit()
-
-            browser_cfg = self.settings.get("browser", {})
-            research_cfg = self.settings.get("research", {})
-
-            page = self.browser.fetch_page(
-                url,
-                max_text_chars=int(
-                    browser_cfg.get("max_text_chars", 30000)
-                ),
-                require_robots=bool(
-                    research_cfg.get("require_robots_allowed", True)
-                ),
-            )
-
-            prompt = (
-                f"Country: {country or 'Unknown'}\n"
-                "Target intake: Fall 2027\n"
-                f"Source URL: {page['url']}\n"
-                f"Page title: {page['title']}\n"
-                f"Instructions: {instructions}\n\n"
-                "PAGE TEXT:\n"
-                f"{page['text']}"
-            )
-
-            payload, raw = self._extract_with_retry(prompt)
-
-            checked = validate_extraction(
-                payload,
-                page["url"],
-                float(
-                    research_cfg.get(
-                        "minimum_confidence_for_verified",
-                        0.85
-                    )
-                )
-            )
-
-            for item in checked["field_evidence"]:
-
-                con.execute(
+            if task_id is None:
+                cur = con.execute(
                     """
-                    INSERT INTO research_evidence
-                    (
-                        task_id,
-                        source_url,
-                        source_title,
-                        field_name,
-                        field_value,
-                        evidence_quote,
-                        confidence,
-                        verification_status
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO agent_tasks
+                    (task_type, target_url, target_country, status,
+                     instructions, job_id)
+                    VALUES ('programme_page', ?, ?, 'running', ?, ?)
                     """,
-                    (
-                        task_id,
-                        page["url"],
-                        page["title"],
-                        item["field_name"],
-                        item["field_value"],
-                        item["evidence_quote"],
-                        item["confidence"],
-                        item["verification_status"],
-                    )
+                    (url, country, instructions, job_id),
                 )
+                task_id = cur.lastrowid
+                con.commit()
+
+            page = self.fetch(url)
+            payload, checked = self.extract(page, country, instructions)
+            self.save_evidence(con, task_id, page, checked, "A")
 
             result = {
-                "page": {
-                    key: page[key]
-                    for key in (
-                        "url",
-                        "title",
-                        "status_code"
-                    )
-                },
-                "extraction": payload,
+                "page": {k: page.get(k) for k in
+                         ("url", "title", "status_code", "fetched_via")},
+                "extraction": checked["cleaned_payload"],
                 "validation": checked,
+                "links": page.get("links", []),
             }
-
-            task_status = (
-                "completed" if checked["valid"]
-                else "needs_review"
-            )
-
+            slim = {**result, "links": result["links"][:200]}
             con.execute(
                 """
                 UPDATE agent_tasks
-                SET status = ?,
-                    result_json = ?,
-                    updated_at = CURRENT_TIMESTAMP
+                SET status = ?, result_json = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """,
                 (
-                    task_status,
-                    json.dumps(result, ensure_ascii=False),
-                    task_id
-                )
+                    "completed" if checked["valid"] else "needs_review",
+                    json.dumps(slim, ensure_ascii=False),
+                    task_id,
+                ),
             )
-
             con.commit()
-
-            return {
-                "task_id": task_id,
-                **result
-            }
+            return {"task_id": task_id, **result}
 
         except Exception as exc:
-
-            if task_id is not None:
-                try:
-                    con.execute(
-                        """
-                        UPDATE agent_tasks
-                        SET status = 'failed',
-                            error = ?,
-                            updated_at = CURRENT_TIMESTAMP
-                        WHERE id = ?
-                        """,
-                        (str(exc)[:10000], task_id)
-                    )
-
-                    con.commit()
-
-                except Exception:
-                    con.rollback()
-
+            try:
+                con.execute(
+                    "UPDATE agent_tasks SET status='failed', error=?, "
+                    "updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                    (str(exc)[:10000], task_id),
+                )
+                con.commit()
+            except Exception:
+                con.rollback()
             raise
-
         finally:
             con.close()
