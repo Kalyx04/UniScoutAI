@@ -1,5 +1,6 @@
 """Job bookkeeping shared by the runner (worker process) and the dashboard."""
 import json
+import os
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -53,7 +54,7 @@ def start_worker(job_id):
         flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
     proc = subprocess.Popen(
         [sys.executable, "-m", "uniscout.pipeline.runner", str(job_id)],
-        cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT,
+        cwd=str(ROOT), env={**os.environ, "PYTHONIOENCODING": "utf-8"}, stdout=log, stderr=subprocess.STDOUT,
         creationflags=flags,
     )
     update(job_id, pid=proc.pid)
@@ -61,12 +62,11 @@ def start_worker(job_id):
 
 
 def update(job_id, **fields):
-    if not fields:
-        return
-    cols = ", ".join(f"{k}=?" for k in fields)
+    """Set job fields; with none given it only refreshes the heartbeat."""
+    cols = "".join(f"{k}=?, " for k in fields)
     con = _con()
     con.execute(
-        f"UPDATE pipeline_jobs SET {cols}, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        f"UPDATE pipeline_jobs SET {cols}updated_at=CURRENT_TIMESTAMP WHERE id=?",
         (*fields.values(), job_id),
     )
     con.commit()

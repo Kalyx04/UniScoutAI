@@ -3,12 +3,15 @@
 Usage: python -m uniscout.pipeline.runner JOB_ID
 """
 import sys
+import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
 from uniscout.core.settings import load_agentic_settings
-from uniscout.pipeline import discover, jobs
+from uniscout.integrations.notion.universities import UniversityTable
+from uniscout.pipeline import directory, discover, jobs
 from uniscout.pipeline.links import select_links
 from uniscout.pipeline.merge import merge_task
 from uniscout.pipeline.notion_stage import run_stage_c
@@ -35,8 +38,102 @@ def _check(job_id):
         raise Cancelled()
 
 
+def run_directory(job_id, job):
+    """List every university in the country, scan each, send all to Notion."""
+    country, opts, stages = job["country"], job["options"], job["stages"]
+    jobs.update(job_id, status="running")
+    stop = threading.Event()
+    pool = None
+    try:
+        jobs.set_stage(job_id, "D", "running", f"Listing universities in {country}", 1, 0)
+        listing = directory.fetch_directory(country, lambda m: jobs.log(job_id, "D", m))
+        _check(job_id)
+        directory.save_listing(listing)
+        everything = directory.rows(country)
+        limit = int(opts.get("max_universities", 0))
+        if limit:
+            everything = everything[:limit]
+        jobs.log(job_id, "D", f"{len(listing)} universities listed for {country}; "
+                              f"{len(everything)} in this run.")
+        jobs.set_stage(job_id, "D", "done", done=1)
+
+        table = None
+        if stages.get("C") != "skipped":
+            try:
+                table = UniversityTable(load_agentic_settings())
+                jobs.set_stage(job_id, "C", "running")
+            except Exception as exc:
+                jobs.set_stage(job_id, "C", "failed")
+                jobs.log(job_id, "C", f"Notion unavailable, saving locally only: {exc}", "error")
+
+        counts, sent, errors = {}, 0, 0
+
+        def publish(uni):
+            nonlocal sent, errors
+            if not table:
+                return
+            try:
+                directory.set_notion_page(uni["ror_id"], table.upsert(uni))
+                sent += 1
+            except Exception as exc:
+                errors += 1
+                detail = getattr(getattr(exc, "response", None), "text", "") or str(exc)
+                jobs.log(job_id, "C", f"Notion push failed for {uni['name']}: {detail[:300]}",
+                         "error")
+
+        rescan = bool(opts.get("rescan"))
+        todo = [u for u in everything if rescan or not u["status"]]
+        kept = [u for u in everything if not (rescan or not u["status"])]
+        jobs.set_stage(job_id, "A", "running", "Scanning university websites",
+                       len(everything), len(kept))
+        for uni in kept:  # scanned earlier: just make sure Notion has them
+            _check(job_id)
+            publish(uni)
+
+        pool = ThreadPoolExecutor(max_workers=int(opts.get("parallel", 16)))
+        futures = {pool.submit(
+            directory.scan_university, u, int(opts.get("pages_per_university", 20)),
+            float(opts.get("delay", 1.0)), stopped=stop.is_set): u for u in todo}
+        for n, future in enumerate(as_completed(futures), len(kept) + 1):
+            _check(job_id)
+            uni = futures[future]
+            try:
+                result = future.result()
+            except Exception as exc:
+                jobs.log(job_id, "A", f"{uni['name']}: {exc}", "warn")
+                result = dict(uni, status=directory.UNREACHABLE, study_url="",
+                              programmes=[], english=False, pages_scanned=0)
+            directory.save_result(result)
+            counts[result["status"]] = counts.get(result["status"], 0) + 1
+            jobs.log(job_id, "A", f"[{n}/{len(everything)}] {result['name']}: "
+                                  f"{result['status']}, {len(result['programmes'])} computing links, "
+                                  f"{result['pages_scanned']} pages")
+            publish(result)
+            jobs.update(job_id, items_done=n)
+
+        jobs.set_stage(job_id, "A", "done", done=len(everything))
+        if table:
+            jobs.set_stage(job_id, "C", "failed" if errors and not sent else "done")
+            jobs.log(job_id, "C", f"{sent} universities in Notion, {errors} failed.")
+        jobs.log(job_id, "done", "Results: " + ", ".join(f"{k}: {v}" for k, v in counts.items()))
+        jobs.update(job_id, status="completed", current_step="Finished", finished_at=_now())
+    except Cancelled:
+        jobs.update(job_id, status="cancelled", current_step="Cancelled", finished_at=_now())
+        jobs.log(job_id, "done", "Cancelled by user.", "warn")
+    except Exception as exc:
+        jobs.update(job_id, status="failed", error=str(exc)[:2000], finished_at=_now())
+        jobs.log(job_id, "done", f"Job failed: {exc}", "error")
+        traceback.print_exc()
+    finally:
+        stop.set()
+        if pool:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+
 def run(job_id):
     job = jobs.get_job(job_id)
+    if job["options"].get("mode") == "directory":
+        return run_directory(job_id, job)
     settings = load_agentic_settings()
     research = settings.get("research", {})
     delay = float(research.get("delay_seconds", 2))

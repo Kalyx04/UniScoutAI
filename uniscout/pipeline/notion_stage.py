@@ -5,6 +5,7 @@ import os
 from uniscout.core.agentic_db import connect_agentic
 from uniscout.integrations.notion import setup as notion_setup
 from uniscout.integrations.notion.queue import enqueue_result
+from uniscout.pipeline.links import clean_url
 
 
 def _cell(text, color=None, link=None, bold=False):
@@ -74,11 +75,23 @@ def build_page(record, country):
     return title, blocks
 
 
+def record_key(record, page_url):
+    """One key per programme: name + university, else the programme page."""
+    f = record["fields"]
+    name, inst = (" ".join((f[k]["value"] or "").lower().split())
+                  for k in ("programme_name", "institution_name"))
+    if name and inst:
+        return f"{inst}|{name}"
+    return clean_url(page_url).rstrip("/")
+
+
 def run_stage_c(task_id, record, country, settings, log):
     notion = settings.get("notion", {})
-    f = record["fields"]
-    key = (f["official_application_url"]["value"] or "") or \
-        "|".join(record["sources"][:1]) or f"task-{task_id}"
+    con = connect_agentic()
+    row = con.execute("SELECT source_url FROM programme_records WHERE task_id=?",
+                      (task_id,)).fetchone()
+    con.close()
+    key = record_key(record, (row and row["source_url"]) or f"task-{task_id}")
     status = enqueue_result(
         task_id, key, {"record": record, "country": country},
         verified=record["overall_status"] == "verified",

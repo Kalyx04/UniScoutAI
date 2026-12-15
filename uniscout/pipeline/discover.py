@@ -14,6 +14,7 @@ from uniscout.core.config import load_profile, load_sources
 from uniscout.crawler import PoliteCrawler
 from uniscout.extract import domain_of
 from uniscout.llm.nvidia_client import NvidiaClient
+from uniscout.pipeline.links import clean_url, spread_by_university
 from uniscout.storage import connect as legacy_connect, save_university
 
 HINTS = ("master", "msc", "m.sc", "postgraduate", "programme", "program",
@@ -101,7 +102,12 @@ def _candidate_pool(country, limit=150):
         if hits or r["rel"] >= 3:
             pool.append((hits + r["rel"], dict(r)))
     pool.sort(key=lambda x: -x[0])
-    return [r for _, r in pool[:limit]]
+    by_url = {}
+    for _, r in pool:
+        r["url"] = clean_url(r["url"])
+        by_url.setdefault(r["url"], r)
+    # Share the triage budget between universities.
+    return [by_url[u] for u in spread_by_university(list(by_url), limit)]
 
 
 def select_urls(country, opts, settings, log, check):
@@ -148,8 +154,12 @@ def pick_urls(country, limit, job_id):
     con = connect_agentic()
     rows = con.execute(
         "SELECT url FROM url_queue WHERE country=? AND status='selected' "
-        "ORDER BY score DESC, id LIMIT ?", (country, limit)).fetchall()
-    urls = [r["url"] for r in rows]
+        "ORDER BY score DESC, id", (country,)).fetchall()
+    taken = con.execute(
+        "SELECT url FROM url_queue WHERE country=? AND status IN ('done','processing')",
+        (country,)).fetchall()
+    urls = spread_by_university([r["url"] for r in rows], limit,
+                                [r["url"] for r in taken])
     con.executemany(
         "UPDATE url_queue SET status='processing', job_id=?, updated_at=CURRENT_TIMESTAMP WHERE url=?",
         [(job_id, u) for u in urls])

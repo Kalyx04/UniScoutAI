@@ -770,6 +770,24 @@ checks the connection, creates the database and maps fields to columns.
 6. Milestone C: country-balanced discovery and national portal adapters.
 7. Milestone D: Notion credentials, review UI, background jobs.
 
+## 13c. University directory (12 Dec 2026)
+
+Architecture change requested by the user: collect as many universities as
+possible into Notion, then match them to the profile with Claude or ChatGPT
+connected to that database. Default dashboard mode "University directory":
+
+-   `pipeline/directory.py`: list from the ROR registry download (cached in
+    `data/cache/`; the ROR search API's paging skips entries), then a parallel,
+    robots-respecting keyword scan of each site. No LLM calls.
+-   `integrations/notion/universities.py`: database "UniScout Universities"
+    (`NOTION_UNIVERSITIES_DB_ID`), one row per university, no approval step.
+    Every university is kept; `Result` says what was found.
+-   Results are leads, not verified facts. "Nothing found" does not prove a
+    university lacks computing courses.
+-   Master's pages found are queued for the older "Deep programme research"
+    mode (run it with Discover unchecked).
+-   Tested on a sample of Polish universities only.
+
 ## 14. Suggested milestone plan
 
 ### Milestone A - Trustworthy evidence

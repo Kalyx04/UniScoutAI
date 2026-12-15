@@ -13,6 +13,7 @@ from urllib.robotparser import RobotFileParser
 from bs4 import BeautifulSoup
 
 from .extract import domain_of, score_page
+from .pipeline.links import clean_url
 
 from .discovery import (
     discover_external_universities
@@ -342,12 +343,9 @@ class PoliteCrawler:
                 href=True
             ):
 
-                target = urldefrag(
-                    urljoin(
-                        current,
-                        anchor["href"]
-                    )
-                )[0]
+                target = clean_url(
+                    urljoin(current, anchor["href"])
+                )
 
                 parsed = urlparse(target)
 

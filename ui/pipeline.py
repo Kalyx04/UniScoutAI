@@ -8,7 +8,7 @@ import streamlit as st
 from uniscout.core.agentic_db import connect_agentic
 from uniscout.core.settings import load_agentic_settings
 from uniscout.llm.nvidia_client import NvidiaClient
-from uniscout.pipeline import jobs
+from uniscout.pipeline import directory, jobs
 from uniscout.pipeline.jobs import STAGE_NAMES
 from uniscout.integrations.notion import setup as notion_setup
 from uniscout.pipeline.notion_stage import push_ready
@@ -60,9 +60,46 @@ def render():
         _notion_tab()
 
 
+def _directory_form(country):
+    st.caption("Lists **every** university in the country (from the ROR registry), scans each "
+               "website for computing courses and puts all of them in the Notion database "
+               "*UniScout Universities*. A few hundred universities take roughly 20-60 minutes; rows appear in Notion as they finish.")
+    known = directory.rows(country)
+    m = st.columns(3)
+    m[0].metric("Universities listed", len(known))
+    m[1].metric("Scanned", sum(bool(u["status"]) for u in known))
+    m[2].metric("Master's found", sum(u["status"] == directory.MASTER_FOUND for u in known))
+    with st.form("directory_form"):
+        o1, o2, o3 = st.columns(3)
+        limit = o1.number_input("Limit universities (0 = all)", 0, 2000, 0)
+        pages = o2.number_input("Pages per university", 3, 60, 20)
+        parallel = o3.number_input("Universities at a time", 1, 30, 16)
+        rescan = st.checkbox("Scan again universities that were already scanned", False)
+        to_notion = st.checkbox("Save to Notion", True)
+        go = st.form_submit_button(f"Find all universities in {country}", type="primary")
+    if go:
+        opts = {"mode": "directory", "max_universities": int(limit),
+                "pages_per_university": int(pages), "parallel": int(parallel),
+                "delay": 1.0, "rescan": rescan}
+        job_id = jobs.create_job([], country, "", ["D", "A"] + (["C"] if to_notion else []), opts)
+        jobs.start_worker(job_id)
+        st.session_state["job_id"] = job_id
+        st.success(f"Job #{job_id} started for {country}. Open the Live monitor tab.")
+    if known:
+        st.dataframe(pd.DataFrame([{
+            "name": u["name"], "city": u["city"], "result": u["status"] or "not scanned",
+            "programmes": len(u["programmes"]), "website": u["website"]} for u in known]),
+            width="stretch", hide_index=True)
+
+
 def _run_tab():
     country = st.selectbox("Country", ["Poland", "Netherlands", "France",
                                        "United Kingdom"], key="run_country")
+    mode = st.radio("What to run", ["University directory", "Deep programme research"],
+                    horizontal=True)
+    if mode == "University directory":
+        _directory_form(country)
+        return
     con = connect_agentic()
     q = {r["status"]: r["n"] for r in con.execute(
         "SELECT status, COUNT(*) n FROM url_queue WHERE country=? GROUP BY status", (country,))}
